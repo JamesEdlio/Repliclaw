@@ -370,7 +370,7 @@ async function main() {
     // already succeeded. Surface it as a recorded error/note for the operator.
     recordAction({
       type: "edlio.ftp.create",
-      status: "error",
+      status: "failed",
       details: { userName: username, error: err.message },
     });
     recordNote(
