@@ -1,6 +1,6 @@
 ---
 name: app-sftp
-version: 0.3.7
+version: 0.3.8
 description: Send the App-SFTP setup email for a Forge ticket. Provisions a FileMage user (or reuses an existing one), stores credentials in 1Password, shares a 7-day credential link to the client POC, sends a setup email from edith@edlio.com, posts a confirmation comment on the Forge ticket, and transitions the ticket to INITIAL_CONTACT. Forge-native — reads and writes through Forge's API, never touches Jira.
 repliclawEnvelopeVersion: 0.2.0
 exec: ./run.mjs
@@ -27,7 +27,11 @@ inputs:
   force_rerun:
     type: boolean
     required: false
-    description: If true, bypass the dup-send guard and send the setup email even if a prior [app-sftp] setup-sent marker is found in ticket comments. Use with care.
+    description: If true, bypass the dup-send guard and send the setup email even if a prior [app-sftp] setup-sent marker is found in ticket comments. Use with care. The rerun reuses the ticket's existing 1Password item and password (Step 5); it does not rotate credentials.
+  extra_cc:
+    type: string
+    required: false
+    description: Additional CC addresses (comma/semicolon/space separated, or an array). Appended after the reporter/assignee and the dataintegrations@ distro and deduped against them, the POC and the sender. Extra CCs also get the 1Password share. An invalid address refuses the run (status=error, code appsftp.badextracc, nothing provisioned or sent). Forge sends the Run dialog's "Additional CC" here.
   extra_instructions:
     type: string
     required: false
@@ -75,6 +79,8 @@ Every external mutation must be recorded with `result.action()` using canonical 
 
 - `ticket_key` (string, required) — e.g. `INT-042` or `SS-381`
 - `dry_run` (boolean, optional, default false)
+- `force_rerun` (boolean, optional) — bypass the dup-send guard (Forge's "Send again")
+- `extra_cc` (string, optional) — extra CC addresses, comma-separated
 
 ## Outputs (`data` in the envelope)
 
@@ -240,12 +246,12 @@ Create (or reuse) the 1Password item:
     Provisioned: <iso timestamp>
     ```
 
-Use `op item create` with `OP_SERVICE_ACCOUNT_TOKEN`. If an item with this title already exists in the vault, fetch it via `op item get` instead of creating a duplicate.
+Use `op item create` with `OP_SERVICE_ACCOUNT_TOKEN`. If an item with this title already exists in the vault (`op item list`, exact title), reuse it instead of creating a duplicate: read its password with `op item get` and set that same password on the FileMage user. Never generate a new password for a ticket that already has an item, because that would break the credentials the client already has. If several items match (runs before v0.3.8 made one per run), use the most recently updated one. If the vault can't be read, fail the run instead of creating an item.
 
 Then share:
 
 - `op item share --item-id <item_id> --emails <comma-separated> --expires-in 7d`
-- Recipients: the `to` email list from Step 3 only (not CC).
+- Recipients: everyone on the email, the `to` list and the full CC list (reporter, assignee, dataintegrations@, and any `extra_cc`). A fresh share is made on every run, including reruns, since shares expire after 7 days.
 
 Record actions:
 
@@ -411,6 +417,17 @@ Every env var listed in `requires:` is passed by Repliclaw into the replica. `SL
 See Repliclaw's `docs/AUTHORING.md`. Bump `version` on any behavior change. Add fixtures to this task's `tests/` directory before shipping.
 
 ## Changelog
+
+### v0.3.8
+- **Reuse the ticket's 1Password item.** Every live run used to generate a new
+  password, create a new vault item and set that password on FileMage, so a
+  rerun (Forge's "Send again", `force_rerun`) left a duplicate item and broke
+  the credentials in the first email. Now an existing item with the same title
+  is reused with its password, and only the share link is new. (The Step 5
+  spec already said this; the code never did it.)
+- **`extra_cc` input**, same contract as app-api: extra CC addresses are added
+  to the email and to the 1Password share. Forge's Run dialog "Additional CC"
+  sends it.
 
 ### v0.3.1
 - Always CC `dataintegrations@edlio.com` on every client email (deduped against

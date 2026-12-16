@@ -28,7 +28,7 @@ import { randomFillSync } from "node:crypto";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const SKILL_VERSION = "0.3.7";
+const SKILL_VERSION = "0.3.8";
 const DATA_INTEGRATIONS_CC = "dataintegrations@edlio.com";
 const SFTP_HOST = "52.165.175.27";
 const SFTP_PORT = 22;
@@ -126,6 +126,7 @@ const ctx = {
   dryRun,
   triggeredBy,
   forceRerun: inputs.force_rerun === true,
+  extraCc: parseExtraCc(inputs.extra_cc),
   extraInstructions:
     typeof inputs.extra_instructions === "string"
       ? inputs.extra_instructions
@@ -235,6 +236,27 @@ async function main() {
   if (!seen.has(DATA_INTEGRATIONS_CC)) {
     seen.add(DATA_INTEGRATIONS_CC);
     cc.push(DATA_INTEGRATIONS_CC);
+  }
+
+  // Operator-supplied extra CCs (Forge's Run dialog "Additional CC"), last so
+  // they can never displace the ticket owners or the distro. Same contract as
+  // app-api: an invalid address refuses the run rather than being dropped.
+  const badExtraCc = [];
+  for (const raw of ctx.extraCc) {
+    if (!isValidEmail(raw)) { badExtraCc.push(raw); continue; }
+    const lower = raw.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    cc.push(raw);
+  }
+  if (badExtraCc.length) {
+    recordError("appsftp.badextracc", new Error(`extra_cc contained invalid address(es): ${badExtraCc.join(", ")}`));
+    return done({
+      status: "error",
+      ticket_key: ticket.key,
+      declined_reason: `invalid extra_cc: ${badExtraCc.join(", ")}`,
+      note: "Refusing to send rather than silently dropping an address the operator asked for.",
+    });
   }
 
   // Step 5: FileMage user provision / reuse
@@ -379,9 +401,19 @@ async function main() {
       "provision", "warn");
   }
 
-  // Step 6: 1Password item create + share
+  // Step 6: 1Password item (reuse or create) + share
+  //
+  // Reuse the ticket's existing vault item when there is one (a rerun, or a
+  // Send again from Forge). Creating a new item every run left duplicate
+  // items AND rotated the FileMage password below, so the credentials in the
+  // first email and the first item stopped working. On reuse we keep the
+  // item's password and only make a fresh share link (shares expire in 7d).
   const itemTitle = `${ticket.key} - ${schoolName}`;
-  const password = generatePassword();
+  // Dry run makes no `op` calls at all (see SKILL.md). Live: if the vault
+  // can't be read, opFindItem throws and the run fails, because creating a
+  // second item would rotate the password under the client.
+  const existingItem = dryRun ? null : opFindItem(itemTitle);
+  let password = null;
   const opMeta = {
     item_id: null,
     share_url: null,
@@ -392,7 +424,10 @@ async function main() {
     recordAction({
       type: "op.item.create",
       status: "skipped",
-      details: { dry_run: true, vault: ONEPASSWORD_VAULT_LABEL, vault_id: ONEPASSWORD_VAULT, title: itemTitle },
+      details: {
+        dry_run: true, vault: ONEPASSWORD_VAULT_LABEL, vault_id: ONEPASSWORD_VAULT, title: itemTitle,
+        note: "live run reuses an existing item with this title if there is one",
+      },
     });
     recordAction({
       type: "op.item.share",
@@ -401,27 +436,42 @@ async function main() {
     });
     opMeta.share_url = "https://share.1password.com/DRY-RUN-PLACEHOLDER";
   } else {
-    const item = await opItemCreate({
-      title: itemTitle,
-      username,
-      password,
-      host: SFTP_HOST,
-      port: SFTP_PORT,
-      schoolName,
-      ticketKey: ticket.key,
-    });
+    let item;
+    if (existingItem) {
+      item = existingItem;
+      password = opItemPassword(item.id);
+      recordAction({
+        type: "op.item.get",
+        status: "success",
+        ref: `op:item:${item.id}`,
+        details: { vault: ONEPASSWORD_VAULT_LABEL, vault_id: ONEPASSWORD_VAULT, title: itemTitle, existing: true },
+      });
+    } else {
+      password = generatePassword();
+      item = await opItemCreate({
+        title: itemTitle,
+        username,
+        password,
+        host: SFTP_HOST,
+        port: SFTP_PORT,
+        schoolName,
+        ticketKey: ticket.key,
+      });
+      recordAction({
+        type: "op.item.create",
+        status: "success",
+        ref: `op:item:${item.id}`,
+        details: { vault: ONEPASSWORD_VAULT_LABEL, vault_id: ONEPASSWORD_VAULT, title: itemTitle },
+      });
+    }
     opMeta.item_id = item.id;
-    recordAction({
-      type: "op.item.create",
-      status: "success",
-      ref: `op:item:${item.id}`,
-      details: { vault: ONEPASSWORD_VAULT_LABEL, vault_id: ONEPASSWORD_VAULT, title: itemTitle },
-    });
 
     // Push the same password onto the FileMage SFTP user BEFORE we email the
     // client. Without this the shared creds can never authenticate (the user
     // was created keyless). Applies to reused users too. Hard-fails the run —
     // mailing credentials that don't work is worse than reporting a failure.
+    // On a reused item this sets the password FileMage should already have,
+    // so the shared item and the SFTP login can't drift apart.
     if (fmUserId != null) {
       await fileMageSetPassword({ userId: fmUserId, password });
       recordAction({
@@ -1040,6 +1090,47 @@ async function opItemCreate({ title, username, password, host, port, schoolName,
     throw new Error(`op item create failed (exit ${r.status}): ${r.stderr || r.stdout}`);
   }
   return JSON.parse(r.stdout);
+}
+
+/**
+ * The vault item for this ticket, if one exists: exact title match in the
+ * pinned vault. Several can exist (runs before v0.3.8 created one per run);
+ * take the most recently updated, whose password is the one the last run set
+ * on FileMage. Returns { id, title } or null. Throws if the vault can't be read.
+ */
+function opFindItem(title) {
+  const r = spawnSync("op", ["item", "list", `--vault=${ONEPASSWORD_VAULT}`, "--format=json"],
+    { env: opEnv(), encoding: "utf-8" });
+  if (r.error) throw new Error(`op item list spawn error: ${r.error.code || r.error.message}`);
+  if (r.status !== 0) throw new Error(`op item list failed (exit ${r.status}): ${r.stderr || r.stdout}`);
+  return pickVaultItem(JSON.parse(r.stdout || "[]"), title);
+}
+
+function pickVaultItem(items, title) {
+  const matches = (items || []).filter((i) => i && i.title === title);
+  if (!matches.length) return null;
+  const ts = (i) => Date.parse(i.updated_at || i.created_at || 0) || 0;
+  matches.sort((a, b) => ts(b) - ts(a));
+  return { id: matches[0].id, title: matches[0].title };
+}
+
+function opItemPassword(itemId) {
+  const r = spawnSync("op",
+    ["item", "get", itemId, `--vault=${ONEPASSWORD_VAULT}`, "--fields=password", "--reveal"],
+    { env: opEnv(), encoding: "utf-8" });
+  if (r.error) throw new Error(`op item get spawn error: ${r.error.code || r.error.message}`);
+  if (r.status !== 0) throw new Error(`op item get failed (exit ${r.status}): ${r.stderr || r.stdout}`);
+  const pw = r.stdout.trim();
+  if (!pw) throw new Error(`1Password item ${itemId} has no password`);
+  return pw;
+}
+
+// Operator-supplied additional CCs. Accepts an array or a comma/semicolon
+// separated string (same as app-api).
+function parseExtraCc(raw) {
+  if (!raw) return [];
+  const parts = Array.isArray(raw) ? raw : String(raw).split(/[,;\s]+/);
+  return parts.map((x) => String(x).trim()).filter(Boolean);
 }
 
 async function opItemShare({ itemId, emails, expiresIn }) {

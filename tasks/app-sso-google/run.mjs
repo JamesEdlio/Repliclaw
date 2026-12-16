@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const SKILL_VERSION = "0.1.3";
+const SKILL_VERSION = "0.1.4";
 const MARKER_TAG = "[app-sso-google]";
 const MARKER_EVENT = "setup-sent";
 const DATA_INTEGRATIONS_CC = "dataintegrations@edlio.com";
@@ -134,6 +134,7 @@ const ctx = {
   dryRun,
   triggeredBy,
   forceRerun: inputs.force_rerun === true,
+  extraCc: parseExtraCc(inputs.extra_cc),
   actions: [],
   notes: [],
   errors: [],
@@ -243,7 +244,17 @@ async function main() {
   }
 
   // Step 4: resolve recipients
-  const { toList, ccList, missingReason } = resolveRecipients(ticket);
+  const { toList, ccList, missingReason, badExtraCc } = resolveRecipients(ticket, ctx.extraCc);
+  if (badExtraCc && badExtraCc.length) {
+    recordError("appssogoogle.badextracc", new Error(`extra_cc contained invalid address(es): ${badExtraCc.join(", ")}`));
+    return done({
+      status: "error",
+      ticket_key: ctx.ticketKey,
+      sso_type: CANONICAL_SSO_TYPE,
+      declined_reason: `invalid extra_cc: ${badExtraCc.join(", ")}`,
+      note: "Refusing to send rather than silently dropping an address the operator asked for.",
+    });
+  }
   if (missingReason) {
     return done({
       status: "needs_input",
@@ -523,7 +534,15 @@ function findPriorRun(comments) {
 // Recipients
 // ==========================================================================
 
-function resolveRecipients(ticket) {
+// Operator-supplied additional CCs (Forge's Run dialog "Additional CC").
+// Accepts an array or a comma/semicolon separated string (same as app-api).
+function parseExtraCc(raw) {
+  if (!raw) return [];
+  const parts = Array.isArray(raw) ? raw : String(raw).split(/[,;\s]+/);
+  return parts.map((x) => String(x).trim()).filter(Boolean);
+}
+
+function resolveRecipients(ticket, extraCc = []) {
   const pocEmail = (ticket.pocEmail || "").trim();
   if (!pocEmail || !isValidEmail(pocEmail)) {
     return { toList: [], ccList: [], missingReason: "pocEmail" };
@@ -553,7 +572,18 @@ function resolveRecipients(ticket) {
     ccList.push(DATA_INTEGRATIONS_CC);
   }
 
-  return { toList, ccList, missingReason: null };
+  // Operator-supplied extras last, so they can never displace the mandatory
+  // distro or the ticket owners. Deduped against everything already present.
+  const badExtraCc = [];
+  for (const raw of extraCc) {
+    if (!isValidEmail(raw)) { badExtraCc.push(raw); continue; }
+    const lower = raw.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    ccList.push(raw);
+  }
+
+  return { toList, ccList, missingReason: null, badExtraCc };
 }
 
 // ==========================================================================
