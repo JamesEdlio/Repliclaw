@@ -1,6 +1,6 @@
 ---
 name: app-sso-google
-version: 0.1.3
+version: 0.1.4
 description: Send the Google Workspace SSO setup email for a Forge ticket. Renders the Google Workspace SSO setup guide email, sends from edith@edlio.com, posts a confirmation comment on the Forge ticket, and transitions to INITIAL_CONTACT. No credentials are provisioned at this stage — step 1 of the integration is outreach only. Forge-native — reads and writes through Forge's API, never touches Jira. Modeled on app-api with the provider dimension collapsed to the single SSO type this skill handles.
 repliclawEnvelopeVersion: 0.2.0
 exec: ./run.mjs
@@ -22,6 +22,10 @@ inputs:
     type: boolean
     required: false
     description: If true, bypass the dup-send guard and send the setup email even if a prior [app-sso-google] setup-sent marker is found in ticket comments. Use with care.
+  extra_cc:
+    type: string
+    required: false
+    description: Additional CC addresses (comma/semicolon/space separated, or an array). Appended after the reporter/assignee and the dataintegrations@ distro and deduped against them, the POC and the sender. An invalid address refuses the run (status=error, code appssogoogle.badextracc, no mail sent). Forge sends the Run dialog's "Additional CC" here.
 outputs:
   status:
     type: string
@@ -105,6 +109,7 @@ comment is posted, no transition is attempted.
 | `ticket_key`  | string  | yes      | Forge ticket key (e.g. `INT-007` or `SS-450`).   |
 | `dry_run`     | boolean | no       | If true, emit envelope with no side effects.    |
 | `force_rerun` | boolean | no       | If true, bypass the dup-send guard.             |
+| `extra_cc`    | string  | no       | Extra CC addresses, comma-separated. Invalid → `error`, nothing sent. |
 | `triggered_by`| string  | no       | Operator email. Set by the bridge automatically. |
 
 ## Outputs (envelope `data` payload)
