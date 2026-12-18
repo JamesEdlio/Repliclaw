@@ -1,0 +1,32 @@
+<p>Hello {poc_first_name},</p>
+
+<p>{reporter_intro} setting up a new Microsoft Entra ID (Azure AD) SSO connection which will allow your users to sign in to your Edlio app with their Microsoft accounts.</p>
+
+<p>Please follow the steps listed in the following help article to get started:<br/>
+<a href="https://www.technicalsupportteam.com/en/articles/14827990-microsoft-entra-id-saml-sso-setup-guide" target="_blank">Microsoft Entra ID SAML SSO Setup Guide</a></p>
+
+<p>In short, you will create a non-gallery Enterprise Application in the Microsoft Entra admin center and set it up for SAML single sign-on with these values:</p>
+
+<ul>
+<li><strong>Identifier (Entity ID):</strong> <code>https://sia-sso.azurewebsites.net/Saml2</code></li>
+<li><strong>Reply URL (Assertion Consumer Service URL):</strong> <code>https://sia-sso.azurewebsites.net/Saml2/Acs</code></li>
+<li><strong>Unique User Identifier (Name ID):</strong> format <em>Email address</em>, source attribute <code>user.mail</code> (or whichever attribute holds your users' email addresses)</li>
+<li><strong>Role claim:</strong> add a claim named <code>role</code> with namespace <code>http://schemas.microsoft.com/ws/2008/06/identity/claims</code> and source attribute <code>user.assignedroles</code></li>
+</ul>
+
+<p>You will then create App roles on the application and assign your users or groups to them. The guide walks through each step.</p>
+
+<p>Once all steps are complete, please be sure to respond to this email with the following information:</p>
+
+<ul>
+<li>Your <strong>App Federation Metadata URL</strong>, found in the <em>SAML Certificates</em> section of the application's Single sign-on page (it starts with <code>https://login.microsoftonline.com/</code>)</li>
+<li>Each App role <strong>Value</strong> you created and the Edlio App role it should map to (Administrator, Teacher, Staff, Parent/Guardian, Student or Other).<br/>
+Example: <code>District.Teachers &gt; Teacher</code></li>
+<li>Your <strong>default role</strong>: the Edlio App role new users should get when none of their App roles match a mapping (for example, Other)</li>
+</ul>
+
+<p>Once we receive this information, we will finish the setup on our end and reply back notifying you when your SSO is ready to use.</p>
+
+<p>If you have any questions, please don't hesitate to reach out.</p>
+
+<p style="font-size: 12px; color: #666; margin-top: 20px;"><em>Note: When responding, please use "Reply All" to ensure all relevant team members stay in the loop. Thank you!</em></p>
