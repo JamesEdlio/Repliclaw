@@ -1,6 +1,6 @@
 ---
 name: app-sso-google
-version: 0.1.4
+version: 0.1.5
 description: Send the Google Workspace SSO setup email for a Forge ticket. Renders the Google Workspace SSO setup guide email, sends from edith@edlio.com, posts a confirmation comment on the Forge ticket, and transitions to INITIAL_CONTACT. No credentials are provisioned at this stage — step 1 of the integration is outreach only. Forge-native — reads and writes through Forge's API, never touches Jira. Modeled on app-api with the provider dimension collapsed to the single SSO type this skill handles.
 repliclawEnvelopeVersion: 0.2.0
 exec: ./run.mjs
@@ -83,8 +83,8 @@ in the Forge ticket field `ssoTypeApp` is one of `GOOGLE_WORKSPACE_CLASSROOM`,
 treats both `GOOGLE_WORKSPACE_CLASSROOM` and `GOOGLE_SAML` as in-scope and
 sends the same Google Workspace setup email for either. Other SSO types
 cause the skill to emit `status=declined` with a routing hint so the
-operator drops the appropriate SSO skill (e.g. an `app-sso-microsoft`
-variant once built) instead.
+operator drops the appropriate SSO skill (`app-sso-microsoft` for
+MICROSOFT365_SAML) instead.
 
 If `ssoTypeApp` is null on the ticket, the skill emits
 `status=needs_input` with `missing=["ssoTypeApp"]`. The operator must set

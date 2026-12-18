@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const SKILL_VERSION = "0.1.4";
+const SKILL_VERSION = "0.1.5";
 const MARKER_TAG = "[app-sso-google]";
 const MARKER_EVENT = "setup-sent";
 const DATA_INTEGRATIONS_CC = "dataintegrations@edlio.com";
@@ -778,7 +778,7 @@ function routingHint(ticket) {
   if (ticket.integrationType === "APP_API") return "API ticket — drop app-api instead";
   if (ticket.integrationType === "APP_SSO") {
     const t = ticket.ssoTypeApp;
-    if (t === "MICROSOFT365_SAML") return "Microsoft SSO — no skill yet; manual outreach required";
+    if (t === "MICROSOFT365_SAML") return "Microsoft SSO — drop app-sso-microsoft instead";
     if (t === "CLEVER_SSO") return "Clever SSO — no skill yet; manual outreach required";
     if (t === "CUSTOM_SAML") return "Custom SAML — no skill yet; manual outreach required";
     return "App SSO — pick the appropriate SSO skill for the ticket's ssoTypeApp";

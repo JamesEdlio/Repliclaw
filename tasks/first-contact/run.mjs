@@ -6,7 +6,8 @@
  * This is the Edith-native replacement for Diana's `bard` skill (Tier 1 of
  * knowledge/diana-handover.md). It is an ACKNOWLEDGEMENT ONLY — it tells the
  * client we received their request and a human will follow up. It is NOT the
- * full provisioning email (that stays in app-sftp / app-api / app-sso-google,
+ * full provisioning email (that stays in app-sftp / app-api / app-sso-google /
+ * app-sso-microsoft,
  * which send from edith@edlio.com).
  *
  * Template, headers and subject shape were reverse-engineered verbatim from
@@ -22,7 +23,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const SKILL_VERSION = "0.3.0";
+const SKILL_VERSION = "0.3.1";
 const TASK_NAME = "first-contact";
 
 const FROM_ADDRESS = "di@edlio.com";
@@ -35,7 +36,7 @@ const MARKER_EVENT = "ack-sent";
 // If any of these markers is already on the ticket, a *full* setup email has
 // already gone out. Sending a "we received your request" ack after that would
 // look broken to the client, so we decline.
-const DOWNSTREAM_MARKERS = ["[app-sftp]", "[app-api]", "[app-sso-google]"];
+const DOWNSTREAM_MARKERS = ["[app-sftp]", "[app-api]", "[app-sso-google]", "[app-sso-microsoft]"];
 
 const FETCH_TIMEOUT_MS = 30_000;
 const FETCH_WRITE_TIMEOUT_MS = 60_000;
